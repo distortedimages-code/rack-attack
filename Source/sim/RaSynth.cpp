@@ -884,8 +884,14 @@ struct Synth::Impl
         // level (the amp's envelope, Envelope 2, is applied every sample) and place. Measured on the unit: Vol Ctrl
         // scales how much of the Mod Src goes in (the depth is Vol Mod + Vol Ctrl x its controller), and that moves
         // the Volume value itself, which stops at 0 and 127 (so from Volume 100, +100 % lifts it by 2 dB at most).
-        // Waldorf's sounds: Vol Mod -100 % from Envelope 2 and Vol Ctrl +100 % velocity, a velocity-sensitive attack.
-        const float depth = bip (s[aVolMod]) + bip (s[aVolCtrl]) * ctrlValue (v, s[aVolCtrlSrc]);
+        // That was measured with Envelope 1 as the Mod Src. With the amp's own envelope (Envelope 2) as the source,
+        // the unit doesn't do it: compared on 28 Nov 2026, Waldorf's init sound (Vol Mod -100 % from Envelope 2,
+        // Vol Ctrl 0 %) plays its attack whole on the unit, where the rule above leaves 13 ms of silence. And about
+        // 900 of Waldorf's 1200 factory sounds have Vol Mod -100 % from Envelope 2 (300 of them with Vol Ctrl 0 %),
+        // which under that rule would all lose their attack. So the envelope that already shapes the level is not
+        // added to it a second time. (Whether Vol Ctrl x velocity then does something is still to be measured.)
+        const bool selfMod = cal.ampEnvelope != 0 && (int) s[aVolModSrc] == cal.ampEnvelope - 1;
+        const float depth = selfMod ? 0.0f : bip (s[aVolMod]) + bip (s[aVolCtrl]) * ctrlValue (v, s[aVolCtrlSrc]);
         const float volume = std::clamp ((float) s[aVolume] + 127.0f * depth * modValue (v, s[aVolModSrc]), 0.0f, 127.0f);
         const int vi = std::min (126, (int) volume);
         const float gain = cal.volumeGain[(size_t) vi] + (cal.volumeGain[(size_t) vi + 1] - cal.volumeGain[(size_t) vi]) * (volume - (float) vi);

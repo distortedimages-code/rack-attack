@@ -257,6 +257,8 @@ int main()
     within (c.velocityGain[64], want.velocityGain[64], 0.04, "vélocité 64"_fr);
     expect (c.ampEnvelope == 2, "l'enveloppe 2 règle le volume : "_fr + juce::String (c.ampEnvelope));
     expect (r.report["ampProbe"]["takes"].size() == 11, "les essais de l'ampli sont notés"_fr);
+    expect (r.report["ampProbeSelf"]["takes"].size() == 11 && r.report["ampProbeSelf"]["source"].toString() == "Env2",
+            "les essais de l'ampli modulé par sa propre enveloppe sont notés"_fr);
     within (c.selfOscillation, want.selfOscillation, 3.0, "le filtre siffle à partir de"_fr);
     near (c.resonanceK[48], want.resonanceK[48], 0.15, "amortissement 48");
     near (c.resonanceK[96], want.resonanceK[96], 0.3, "amortissement 96");
@@ -379,11 +381,49 @@ int main()
         folder.deleteRecursively();
         const auto file = measure::save (d, folder);
         juce::ZipFile zip (file);
-        expect (file.hasFileExtension ("racompare") && zip.getNumEntries() == 2 + 48, "fichier de comparaison : "_fr + juce::String (zip.getNumEntries()));
+        expect (file.hasFileExtension ("racompare") && zip.getNumEntries() == 4 + 48, "fichier de comparaison : "_fr + juce::String (zip.getNumEntries()));
+        {
+            // the kit compared is in it, as sent to the unit, with the simulator's settings and the app's version
+            juce::MemoryBlock syx;
+            if (auto* e = zip.getEntry ("kit.syx"))
+                if (std::unique_ptr<juce::InputStream> in { zip.createStreamForEntry (*e) })
+                    in->readIntoMemoryBlock (syx);
+            const auto* b = static_cast<const std::uint8_t*> (syx.getData());
+            const auto again = ra::Kit::fromSyx (ra::Bytes (b, b + syx.getSize()));
+            expect (again.has_value() && again->isComplete() && again->differences (kit).empty(), "kit.syx : le kit comparé"_fr);
+            expect (zip.getEntry ("simulateur.json") != nullptr && d.report["app"].toString().isNotEmpty(), "réglages du simulateur et version"_fr);
+        }
         Calibration back;
         juce::String error;
         expect (! measure::load (file, back, error), "une comparaison n'est pas un fichier de mesures"_fr);
         folder.deleteRecursively();
+
+        // a kit in Plug-in MIDI mode (the unit then doesn't listen to the notes): Native while comparing, then back
+        struct Spy : measure::SynthRig
+        {
+            using measure::SynthRig::SynthRig;
+            std::vector<ra::Bytes> sysex;
+            void send (const juce::MidiMessage& m) override
+            {
+                if (m.isSysEx())
+                    sysex.push_back (ra::Bytes (m.getRawData(), m.getRawData() + m.getRawDataSize()));
+                measure::SynthRig::send (m);
+            }
+        };
+        kit = *ra::Kit::fromSyx (kit.toSyx());           // with its program settings, as a kit read from the unit
+        kit.setProgramValue (0x11, 1);
+        Spy spy (Calibration::defaults(), 1, 36);
+        loadKit (spy);
+        spy.sysex.clear();
+        measure::Compare cmp3 (spy, kit, Calibration::defaults(), 0x7F, 1, 36);
+        cmp3.run();
+        auto mode = [] (const ra::Bytes& m)
+        {
+            const auto p = ra::parse (m);
+            return p.command == ra::cmd::PRGP && p.payload.size() >= 5 && p.payload[2] == 0 && p.payload[3] == 0x11 ? (int) p.payload[4] : -1;
+        };
+        expect (spy.sysex.size() >= 2 && mode (spy.sysex.front()) == 0 && mode (spy.sysex.back()) == 1,
+                "Mode MIDI Native pendant la comparaison, puis remis"_fr);
     }
 
     std::printf (failures == 0 ? "MeasureTests: all passed\n" : "MeasureTests: %d failed\n", failures);

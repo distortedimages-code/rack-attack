@@ -144,7 +144,7 @@ Formes d'oscillateur `SHAPE` : `0` Triangle · `1` Sine · `2` Square · `3` Saw
 | `33`–`34` | ❓ | | |
 | **Ampli** ||||
 | `35` | Volume | | ⚠️ |
-| `36` | Volume Mod | bipolaire. Mesuré : la profondeur est Vol Mod + Vol Ctrl × son contrôle ; elle déplace la valeur de Volume elle-même (127 × profondeur × source), bornée à 0 et 127. Les sons d'usine : `0` (−100 %) depuis l'enveloppe 2 avec Vol Ctrl +100 % vélocité, une attaque sensible à la vélocité | ✅ |
+| `36` | Volume Mod | bipolaire. Mesuré : la profondeur est Vol Mod + Vol Ctrl × son contrôle ; elle déplace la valeur de Volume elle-même (127 × profondeur × source), bornée à 0 et 127. Ça, c'est mesuré avec l'enveloppe 1 comme source. **Depuis l'enveloppe 2 (celle de l'ampli), la machine ne l'ajoute pas une deuxième fois** (comparaison du 28/11/2026 : le son init de Waldorf, `0` (−100 %) depuis l'enveloppe 2, garde son attaque sur la machine ; et environ 900 des 1200 sons d'usine ont ce réglage, dont 300 avec Vol Ctrl 0 %, qui perdraient tous leur attaque). Ce que fait alors Vol Ctrl × vélocité reste à mesurer (« ampProbeSelf » des mesures) | ✅ |
 | `37` | Volume Ctrl | bipolaire. Mesuré : il ne règle pas le volume tout seul, il ajoute à la profondeur de Vol Mod (× la vélocité, etc.) | ✅ |
 | `38` | Volume Mod Src | MOD | ⚠️ |
 | `39` | Volume Ctrl Src | CTRL | ⚠️ |

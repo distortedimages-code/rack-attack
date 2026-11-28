@@ -72,6 +72,7 @@ private:
     enum class Mode { measure, compare };
     Mode mode = Mode::measure;
     void startComparing();
+    void compareNow();
     void compared (const measure::Comparison&, const juce::File&);
 
     struct Worker : public juce::Thread
@@ -118,6 +119,8 @@ private:
     std::array<double, 2> holdUntil {};
     enum class Signal { none, listening, ok, tooLoud, nothing } signal = Signal::none;
     std::function<void()> afterKit;
+    std::function<void (bool, const juce::String&)> afterSend;   // the comparison, once the kit is on the unit
+    juce::String kitSentNote;
 
     std::atomic<int> stepsDone { 0 };
     juce::CriticalSection whatLock;

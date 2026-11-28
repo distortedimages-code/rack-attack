@@ -1232,41 +1232,65 @@ void Bench::ampProbe (Result& r)
     const Setting settings[] { { 64, 64, 127 }, { 0, 64, 127 }, { 32, 64, 127 }, { 96, 64, 127 }, { 127, 64, 127 },
                                { 64, 127, 127 }, { 64, 127, 40 }, { 64, 0, 127 }, { 64, 0, 40 },
                                { 0, 127, 127 }, { 0, 127, 40 } };
-    juce::Array<juce::var> traces;
-    group ("On regarde comment l'ampli suit ses modulations"_fr, [&]
+    auto probe = [&] (const juce::String& label, std::initializer_list<std::pair<int, int>> changes)
     {
-        traces.clear();
-        reset ({});
-        const double ref = std::max (1e-9, amplitude (play ({ 260, 40 }), 60, 230));
-        reset ({ { other + decayOf, d }, { other + sustainOf, 0 }, { aVolModSrc, src }, { aVolCtrlSrc, 0 } });
-        for (auto& st : settings)
+        juce::Array<juce::var> traces;
+        group (label, [&]
         {
-            set (aVolMod, st.mod);
-            set (aVolCtrl, st.ctrl);
-            Play p { 600, 40 };
-            p.velocity = st.velocity;
-            const auto e = envelope (play (p).x);
-            juce::Array<juce::var> trace;
-            for (int k = 0; k <= 120; ++k)
+            traces.clear();
+            reset ({});
+            const double ref = std::max (1e-9, amplitude (play ({ 260, 40 }), 60, 230));
+            reset (changes);
+            for (auto& st : settings)
             {
-                const size_t i = (size_t) (ms (lead) + 5.0 * k);
-                trace.add (i < e.size() ? std::round (1000.0 * e[i] / ref) / 1000.0 : 0.0);
+                set (aVolMod, st.mod);
+                set (aVolCtrl, st.ctrl);
+                Play p { 600, 40 };
+                p.velocity = st.velocity;
+                const auto e = envelope (play (p).x);
+                juce::Array<juce::var> trace;
+                for (int k = 0; k <= 120; ++k)
+                {
+                    const size_t i = (size_t) (ms (lead) + 5.0 * k);
+                    trace.add (i < e.size() ? std::round (1000.0 * e[i] / ref) / 1000.0 : 0.0);
+                }
+                auto* o = new juce::DynamicObject();
+                o->setProperty ("volMod", st.mod);
+                o->setProperty ("volCtrl", st.ctrl);
+                o->setProperty ("velocity", st.velocity);
+                o->setProperty ("level", trace);
+                traces.add (juce::var (o));
             }
-            auto* o = new juce::DynamicObject();
-            o->setProperty ("volMod", st.mod);
-            o->setProperty ("volCtrl", st.ctrl);
-            o->setProperty ("velocity", st.velocity);
-            o->setProperty ("level", trace);
-            traces.add (juce::var (o));
-        }
-        reset ({});
-    });
+            reset ({});
+        });
+        return traces;
+    };
+
+    // the other envelope as the Mod Src: it falls, the amp's stays open
+    auto traces = probe ("On regarde comment l'ampli suit ses modulations"_fr,
+                         { { other + decayOf, d }, { other + sustainOf, 0 }, { aVolModSrc, src }, { aVolCtrlSrc, 0 } });
     auto* o = new juce::DynamicObject();
     o->setProperty ("source", src == 0 ? "Env1" : "Env2");
     o->setProperty ("decay", d);
     o->setProperty ("everyMs", 5);
     o->setProperty ("takes", traces);
     report->setProperty ("ampProbe", juce::var (o));
+
+    // the amp's own envelope as the Mod Src, as in most of Waldorf's sounds (Vol Mod -100 % from Envelope 2): the
+    // amp's envelope falls, the level is written down the same way. Compared in 2026, the unit seemed not to add it
+    // a second time; this tells for sure, and what Vol Ctrl x velocity does then.
+    if (ampEnvelope != 0)
+    {
+        const int self = envAt(), selfSrc = ampEnvelope == 1 ? 0 : 1;
+        auto own = probe ("On regarde l'ampli modulé par sa propre enveloppe"_fr,
+                          { { self + decayOf, d }, { self + sustainOf, 0 }, { aVolModSrc, selfSrc }, { aVolCtrlSrc, 0 } });
+        auto* p = new juce::DynamicObject();
+        p->setProperty ("source", selfSrc == 0 ? "Env1" : "Env2");
+        p->setProperty ("decay", d);
+        p->setProperty ("everyMs", 5);
+        p->setProperty ("takes", own);
+        report->setProperty ("ampProbeSelf", juce::var (p));
+    }
 }
 
 //==============================================================================
@@ -2233,7 +2257,24 @@ Comparison Compare::run()
 {
     Comparison c;
     c.kitName = juce::String (kit.name()).trim();
+    c.kitSyx = kit.toSyx();
+    c.simulator = cal;
     const double sr = unit.sampleRate();
+
+    // the unit plays the kit's notes only in Native MIDI mode (in Plug-in mode it doesn't listen to them, in
+    // GlobalChn its tuned sounds don't play): Native while comparing, then back
+    const int midiMode = kit.hasProgram() ? kit.programValue (0x11) : 0;
+    auto programSetting = [this] (int address, int value)
+    {
+        const auto m = ra::build ((std::uint8_t) device, { ra::cmd::PRGP, ra::kEditBuffer, (std::uint8_t) (address >> 7),
+                                                           (std::uint8_t) (address & 0x7F), (std::uint8_t) value });
+        unit.send (juce::MidiMessage (m.data(), (int) m.size()));
+    };
+    if (midiMode != 0)
+    {
+        programSetting (0x11, 0);
+        unit.wait (100);
+    }
 
     // the simulator as the app has it, with the same kit
     SynthRig sim (cal, channel, baseNote, sr, 0, false);
@@ -2281,12 +2322,14 @@ Comparison Compare::run()
     if (onProgress)
         onProgress (ra::Kit::numSounds, ra::Kit::numSounds, "Fini"_fr);
 
-    // the internal patterns back as they were
+    // the internal patterns back as they were, and the MIDI mode
     for (auto s : patterned)
     {
         const auto m = ra::soundParameter ((std::uint8_t) device, s, 0x6C, kit.soundValue (s, 0x6C));
         unit.send (juce::MidiMessage (m.data(), (int) m.size()));
     }
+    if (midiMode != 0)
+        programSetting (0x11, midiMode);
 
     // the levels side by side: the interface's gain is not known, so the unit's are moved by the median difference
     std::vector<double> diffs;
@@ -2304,7 +2347,17 @@ Comparison Compare::run()
     }
 
     report->setProperty ("kind", "comparaison");
+   #if defined (RA_VERSION)
+    report->setProperty ("app", RA_VERSION);
+   #else
+    report->setProperty ("app", "dev");
+   #endif
     report->setProperty ("kit", c.kitName);
+    report->setProperty ("kitFile", "kit.syx");
+    report->setProperty ("kitCheck", kitCheck.isEmpty() ? juce::String ("ok") : kitCheck);
+    report->setProperty ("midiMode", midiMode);
+    report->setProperty ("velocity", 100);
+    report->setProperty ("gateMs", 300);
     report->setProperty ("simulator", juce::String (cal.source));
     report->setProperty ("sampleRate", sr);
     report->setProperty ("levelOffsetDb", offset);
@@ -2345,11 +2398,15 @@ juce::File save (const Comparison& c, const juce::File& folder)
         zip.addEntry (new juce::MemoryInputStream (content.toRawUTF8(), content.getNumBytesAsUTF8(), true), 9, name, juce::Time::getCurrentTime());
     };
     addText ("report.json", juce::JSON::toString (c.report));
+    addText ("simulateur.json", juce::JSON::toString (calibrationVar (c.simulator)));
+    if (! c.kitSyx.empty())
+        zip.addEntry (new juce::MemoryInputStream (c.kitSyx.data(), c.kitSyx.size(), true), 9, "kit.syx", juce::Time::getCurrentTime());
     addText ("LISEZMOI.txt",
              "Comparaison d'un Waldorf RackAttack avec le simulateur de RackAttack Editor, kit « "_fr + c.kitName + " », le "_fr
              + c.when.formatted ("%d/%m/%Y à %H:%M"_fr) + ".\n\n" + c.summary (24).joinIntoString ("\n")
              + "\n\nChaque son est enregistré deux fois (enregistrements/son-NN-machine.wav et son-NN-simulateur.wav) : "_fr
-               "de quoi régler le simulateur. Ces enregistrements viennent de ta machine : garde-les pour toi.\n"_fr);
+               "de quoi régler le simulateur. kit.syx est le kit comparé, envoyé à la machine juste avant. "_fr
+               "Ces enregistrements viennent de ta machine : garde-les pour toi.\n"_fr);
     for (auto& rec : c.recordings)
     {
         auto block = wav (rec.samples, rec.rate);

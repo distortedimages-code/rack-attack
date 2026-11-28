@@ -307,6 +307,30 @@ int main()
         CHECK (tailAfter > 1e-4 && std::abs (tailAfter - tailDirect) < tailDirect * 0.2);
     }
 
+    // Vol Mod from the amp's own envelope (Envelope 2) is not added to it again: Waldorf's init sound (Vol Mod
+    // -100 % from Envelope 2) keeps its attack, as on the unit (compared, Nov 2026). From Envelope 1 it still works.
+    {
+        auto attack = [] (int volMod, int src)
+        {
+            Synth syn;
+            syn.prepare (sr);
+            syn.setGlobalChannel (1);
+            auto s = plainSound();
+            s[0x35] = 64; s[0x36] = (std::uint8_t) volMod; s[0x38] = (std::uint8_t) src;
+            s[0x46] = 64; s[0x47] = 0;                       // Env 2: a short fall
+            s[0x40] = 64; s[0x41] = 0;                       // Env 1: the same
+            syn.setSound (0, s.data());
+            note (syn, 1, 36, 100);
+            auto x = run (syn, 0.1);
+            return rms (x, (size_t) (sr * 0.001), (size_t) (sr * 0.008));
+        };
+        const double plain = attack (64, 1), self = attack (0, 1), fromEnv1 = attack (0, 0);
+        std::printf ("vol mod: attack %.4f plain, %.4f with -100 %% from Env2, %.4f with -100 %% from Env1\n", plain, self, fromEnv1);
+        CHECK (plain > 1e-3);
+        CHECK (std::abs (self - plain) < plain * 0.02);
+        CHECK (fromEnv1 < plain * 0.3);
+    }
+
     // FX Send Mix: a balance. At 0 dry only, in the middle dry and effect, at the top the effect only
     // (a long predelay keeps the effect out of the first 300 ms, so what is heard there is the dry)
     {

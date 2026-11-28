@@ -85,7 +85,7 @@ public:
     void backupAllPrograms (const juce::File& folder);      // task "backup": one .syx per program
 
     // Library transfers into the edit buffer, checked by reading back.
-    void sendKit (const ra::Kit& k);                        // task "sendKit"
+    void sendKit (const ra::Kit& k, bool everySetting = false);   // task "sendKit"; everySetting: the program's too, even unchanged
     void sendSound (const ra::Bytes& soundData, int slot);  // task "sendSound"
     // the internal patterns of the sounds (the unit's Pattern Play): read into the kit, or sent to the edit buffer
     void readPatterns();                                    // task "readPatterns"

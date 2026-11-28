@@ -879,14 +879,14 @@ void Engine::backupAllPrograms (const juce::File& folder)
     });
 }
 
-void Engine::sendKit (const ra::Kit& k)
+void Engine::sendKit (const ra::Kit& k, bool everySetting)
 {
     auto dev = (std::uint8_t) deviceId.load();
 
     // Program settings one by one (the location bytes of a whole program dump are not
     // known for sure, and a wrong one could write into the unit's memory).
     for (int a = 0; a < ra::kProgramDataSize; ++a)
-        if (! kit.hasProgram() || kit.programValue (a) != k.programValue (a))
+        if (everySetting || ! kit.hasProgram() || kit.programValue (a) != k.programValue (a))
         {
             Step s;
             s.kind = Step::Kind::send;

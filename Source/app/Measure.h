@@ -90,7 +90,7 @@ public:
     Result run();                             // blocking, on the measuring thread
     void tone();                              // three test notes (the unit's sound 24 is changed)
 
-    static constexpr int expectedSteps = 270;
+    static constexpr int expectedSteps = 282;
 
 private:
     struct Shot
@@ -267,6 +267,8 @@ struct Comparison
     juce::String message, kitName;
     std::vector<SoundCompare> sounds;
     juce::var report;
+    ra::Bytes kitSyx;                             // the kit compared (kit.syx in the file), to render it again later
+    ra::synth::Calibration simulator;             // the simulator's settings (simulateur.json in the file)
     std::vector<Result::Recording> recordings;
     juce::Time when = juce::Time::getCurrentTime();
     juce::StringArray summary (int most = 6) const;   // the sounds that differ most, one line each
@@ -277,6 +279,7 @@ class Compare
 public:
     Compare (Rig& unit, const ra::Kit&, const ra::synth::Calibration& simulator, int deviceId, int channel, int baseNote);
     std::function<void (int, int, const juce::String&)> onProgress;
+    juce::String kitCheck;                        // how the kit sent to the unit came back ("" : the same)
     Comparison run();                             // blocking, on the measuring thread
 
 private:

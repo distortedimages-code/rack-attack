@@ -499,6 +499,11 @@ MeasureWizard::MeasureWizard (Engine& e) : engine (e)
     {
         if (live != nullptr) live->stop = true;
         if (sim != nullptr) sim->stop = true;
+        if (afterSend != nullptr)                  // still sending the kit: no comparison after it
+        {
+            afterSend = nullptr;
+            show (Screen::intro);
+        }
     };
     showFile.onClick = [this] { if (resultFile.existsAsFile()) resultFile.revealToUser(); };
     useHere.onClick = [this]
@@ -708,8 +713,15 @@ void MeasureWizard::withKit (std::function<void()> then)
     engine.readKit();
 }
 
-void MeasureWizard::taskFinished (const juce::String& task, bool, const juce::String&)
+void MeasureWizard::taskFinished (const juce::String& task, bool ok, const juce::String& message)
 {
+    if (task == "sendKit" && afterSend != nullptr)
+    {
+        auto then = std::move (afterSend);
+        afterSend = nullptr;
+        then (ok, message);
+        return;
+    }
     if (task != "kit" || afterKit == nullptr)
         return;
     auto then = std::move (afterKit);
@@ -847,23 +859,45 @@ void MeasureWizard::startMeasure()
 
 void MeasureWizard::startComparing()
 {
-    if (isBusy() || live == nullptr || ! engine.getKit().isComplete())
+    if (isBusy() || live == nullptr || ! engine.getKit().isComplete() || afterSend != nullptr)
         return;
     if (stopSequencer)
         stopSequencer();
-    live->stop = false;
-    live->pauseWanted = false;
-    live->resume();
     stepsDone = 0;
     lastPaused = -2;
     show (Screen::running);
 
+    // the kit of the plug-in on the unit first (its edit buffer: nothing stored), so that both play the same kit.
+    // On 28 Nov 2026 the unit had another kit than the plug-in for 21 of the 24 sounds.
+    {
+        const juce::ScopedLock sl (whatLock);
+        whatNow = "On envoie le kit à la machine, pour que les deux jouent le même"_fr;
+    }
+    kitSentNote = {};
+    afterSend = [this] (bool ok, const juce::String& message)
+    {
+        if (! ok)
+            kitSentNote = message;
+        compareNow();
+    };
+    engine.sendKit (engine.getKit(), true);
+}
+
+void MeasureWizard::compareNow()
+{
+    if (isBusy() || live == nullptr)
+        return;
+    live->stop = false;
+    live->pauseWanted = false;
+    live->resume();
+
     const auto kit = engine.getKit();
     const auto cal = simulatorCalibration != nullptr ? simulatorCalibration() : ra::synth::Calibration::defaults();
     const int device = engine.deviceId.load(), channel = engine.channel.load(), base = engine.baseNote.load();
-    worker.job = [this, kit, cal, device, channel, base]
+    worker.job = [this, kit, cal, device, channel, base, check = kitSentNote]
     {
         measure::Compare cmp (*live, kit, cal, device, channel, base);
+        cmp.kitCheck = check;
         cmp.onProgress = [this] (int done, int, const juce::String& what)
         {
             stepsDone = done;
@@ -894,7 +928,8 @@ void MeasureWizard::compared (const measure::Comparison& c, const juce::File& fi
     if (c.ok)
     {
         body.setText ("Kit « "_fr + c.kitName + " » : chaque son joué sur la machine et dans le simulateur. Ce qui diffère le plus :\n\n"_fr
-                      + c.summary (5).joinIntoString ("\n"), juce::dontSendNotification);
+                      + c.summary (5).joinIntoString ("\n")
+                      + (kitSentNote.isNotEmpty() ? "\n\nAttention : "_fr + kitSentNote : juce::String()), juce::dontSendNotification);
         details.setText (file.existsAsFile() ? "Tout est dans « "_fr + file.getFileName() + " » (" + file.getParentDirectory().getFullPathName()
                                                    + ") avec les enregistrements des deux côtés, de quoi régler le simulateur. Ils viennent de ta machine : garde-les pour toi."_fr
                                              : "Le fichier n'a pas pu être écrit dans Documents."_fr, juce::dontSendNotification);
@@ -966,7 +1001,8 @@ void MeasureWizard::show (Screen s)
         juce::String text = "Chaque son du kit en cours est joué deux fois : sur le RackAttack (écouté par ta carte son), puis dans le simulateur. "_fr
                             "Le plugin compare le volume, la hauteur, la longueur et la brillance, et garde les enregistrements pour régler le simulateur. "_fr
                             "Environ une minute et demie.\n\n"_fr
-                            "Charge d'abord le kit à comparer, par exemple un kit d'usine importé dans la Bibliothèque. "_fr
+                            "Charge d'abord le kit à comparer, par exemple un kit d'usine importé dans la Bibliothèque : "_fr
+                            "le plugin l'envoie à la machine juste avant (sans rien enregistrer dessus), pour que les deux jouent le même. "_fr
                             "Les patterns internes des sons sont coupés pendant la comparaison, puis remis.\n\n"_fr;
         if (simulating)
             text << "Tu es en mode simulation : branche d'abord ta machine (bouton en haut)."_fr;

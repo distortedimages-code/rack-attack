@@ -1,7 +1,9 @@
-**RackAttack Editor 0.5.16** : l'appli et le plug-in ont leur icône, la mascotte du séquenceur.
+**RackAttack Editor 0.5.17** : le simulateur garde l'attaque des sons d'usine, et la comparaison joue vraiment le même kit des deux côtés.
 
-- **Nouvelle icône** : la mascotte, blanche avec sa bouche rouge, sur un carré noir aux proportions des icônes du Mac. Dans le Dock, le Finder et la liste des plug-ins.
-- **Version web** : la mascotte dans l'onglet du navigateur, et sur l'écran d'accueil de l'iPad (« Ajouter à l'écran d'accueil »). Un son ou le kit entier s'enregistrent en fichier `.syx`, et « Charger un son ici » reprend un `.syx` ou un `.mid` de Waldorf dans un pad (clic droit ou appui long sur le pad).
-- Tout ce qu'apportait la 0.5.15 reste : le programme en cours bien lu, les vrais noms des programmes, le nom d'un kit envoyé qui revient.
+- **Simulateur, volume** : la modulation du volume par l'enveloppe 2 (celle de l'ampli) n'est plus ajoutée une deuxième fois. Le son init de Waldorf et la plupart des sons d'usine (Vol Mod −100 % depuis l'enveloppe 2) gardent leur attaque, comme sur la machine, au lieu d'un trou d'une dizaine de millisecondes.
+- **Comparer au simulateur** : le plug-in envoie d'abord son kit à la machine (dans la mémoire d'édition, rien n'est enregistré dessus) et vérifie qu'il est bien arrivé. Les deux côtés jouent donc le même kit. Le kit passe en Mode MIDI Native le temps de comparer, puis revient comme avant.
+- **Fichier de comparaison** : il contient aussi le kit comparé (`kit.syx`), les réglages du simulateur et la version du plug-in, pour pouvoir tout réécouter plus tard.
+- **Mesurer mon RackAttack** : une étape de plus regarde l'ampli modulé par sa propre enveloppe, avec la vélocité, pour régler ce qui reste à mesurer.
+- Tout ce qu'apportait la 0.5.16 reste : la nouvelle icône, l'export des sons en `.syx` dans la version web.
 
 Si la mise à jour depuis le plug-in dit que GitHub ne répond pas, télécharge la version sur la page du site et installe-la à la main.

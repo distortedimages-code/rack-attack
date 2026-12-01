@@ -23,6 +23,7 @@ public:
     ~AppContext();
 
     juce::PropertiesFile& settings()   { return *settingsFile; }
+    bool savesSettings() const         { return ! demoFromEnvironment; }   // not in the screenshots' demo
 
     // Opens the ports of last time and looks for the unit. Called when the window opens the
     // first time, not when the instance is created: hosts create and destroy plug-ins while

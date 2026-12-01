@@ -9,6 +9,7 @@ namespace
 {
     const char* trigNames[7] = { "Vélo", "Durée", "Micro", "Proba", "Cond.", "Retrig", "Note" };
     const char* modeNames[2] = { "Pas", "Notes" };
+    const juce::Colour editTint (0xff3a0f0c);         // the pad of the sound being edited: a dark red
 
     juce::String fr (const char* s)   { return juce::String::fromUTF8 (s); }
     double nowMs()                    { return juce::Time::getMillisecondCounterHiRes(); }
@@ -132,7 +133,7 @@ std::vector<SeqPage::Quick> SeqPage::quickFor (int s) const
     std::vector<Quick> list { q (0x02, "Pitch 1", false), q (0x11, "Pitch 2", false), q (0x27, "Cutoff", false),
                               q (0x28, "Reso", false), q (0x3F, "Attack", false), q (0x40, "Decay", false),
                               q (0x42, "Release", false), q (0x35, "Volume", false) };
-    if (! kit.hasSound (s))
+    if (quickFixed || ! kit.hasSound (s))
         return list;
 
     // noise, hats, cymbal: the colour matters more than a second pitch or an attack
@@ -163,6 +164,24 @@ std::vector<SeqPage::Quick> SeqPage::quickFor (int s) const
     else if (v (0x58) != 0)
         list[6] = q (0x59, "Transp", false, "NOTES");
     return list;
+}
+
+void SeqPage::setQuickFixed (bool fixed)
+{
+    if (quickFixed == fixed)
+        return;
+    quickFixed = fixed;
+    stickyQuick = {};
+    updateSlots();
+    repaint();
+}
+
+void SeqPage::toggleQuickFixed()
+{
+    setQuickFixed (! quickFixed);
+    if (onQuickFixed)
+        onQuickFixed (quickFixed);
+    showToast (quickFixed ? fr ("ACCÈS RAPIDE FIXE : TOUJOURS LES MÊMES RÉGLAGES") : fr ("ACCÈS RAPIDE : CE QUI COMPTE POUR CHAQUE SON"));
 }
 
 void SeqPage::updateSlots()
@@ -454,6 +473,7 @@ SeqPage::Hit SeqPage::zoneAt (juce::Point<int> p) const
         if (sectionTabs[(size_t) i].contains (p)) return { Zone::section, i };
     if (listenBox.contains (p))   return { Zone::listen, 0 };
     if (tuneBox.contains (p))     return { Zone::tune, 0 };
+    if (quickHeader.contains (p)) return { Zone::quickHead, 0 };
     for (int i = 0; i < (int) paramBoxes.size(); ++i)
         if (paramBoxes[(size_t) i].contains (p)) return { Zone::param, i };
     for (int i = 0; i < 2; ++i)
@@ -528,7 +548,7 @@ void SeqPage::paint (juce::Graphics& g)
         juce::Path tri;
         const float y = (float) panel.getY();
         tri.addTriangle (x - 12.0f, y, x + 12.0f, y, x, y - 12.0f);
-        g.setColour (px::white);
+        g.setColour (px::red);
         g.fillPath (tri);
     }
     paintSound (g, open);
@@ -663,11 +683,12 @@ void SeqPage::paintVoices (juce::Graphics& g, const std::array<Voice, numTracks>
         const int level = age < 60.0 ? 4 : age < 120.0 ? 3 : age < 180.0 ? 2 : age < 240.0 ? 1 : 0;
         const auto flash = keyboard ? px::red : px::white;
 
-        g.setColour (px::cell);
+        // the sound being edited: in red, so it's found at a glance among the 24
+        const bool selected = i == track;
+        g.setColour (selected ? editTint : px::cell);
         g.fillRect (r);
         px::dither (g, r, flash, level);
-        const bool selected = i == track;
-        px::frameRect (g, r, selected ? px::white : (hover.zone == Zone::voice && hover.index == i ? px::grey : px::frame), selected ? 3 : 2);
+        px::frameRect (g, r, selected ? px::red : (hover.zone == Zone::voice && hover.index == i ? px::grey : px::frame), selected ? 3 : 2);
 
         const bool inverted = level >= 4;
         auto inner = r.reduced (8, 5);
@@ -691,7 +712,7 @@ void SeqPage::paintVoices (juce::Graphics& g, const std::array<Voice, numTracks>
         const auto numText = juce::String (i + 1).paddedLeft ('0', 2);
         plate (top, numText, px::text (28.0f));
         px::drawText (g, numText, top, juce::Justification::centredLeft, px::text (28.0f),
-                      inverted ? px::black : (tr.silent ? px::faint : px::dim));
+                      inverted ? px::black : selected ? px::red : (tr.silent ? px::faint : px::dim));
         top.removeFromRight (12);
         if (tr.mode == Mode::notes && ! tr.mute && ! tr.solo)
             px::drawText (g, "NOTE", top, juce::Justification::centredRight, px::label (9.0f), inverted ? px::black : px::grey);
@@ -829,12 +850,13 @@ void SeqPage::paintSound (juce::Graphics& g, const Track& tr)
         px::dither (g, band.reduced (2), px::frame, 1);
         px::frameRect (g, band, px::grey, 2);
         auto head = quickHeader.translated (-slide, 0);
-        g.setColour (px::white);
+        g.setColour (hover.zone == Zone::quickHead ? px::grey : px::white);
         g.fillRect (head);
         auto lines = head.reduced (6, 8);
         px::drawText (g, fr ("ACCÈS"), lines.removeFromTop (lines.getHeight() / 2), juce::Justification::centredLeft,
                       px::label (9.0f, true), px::black);
-        px::drawText (g, "RAPIDE", lines, juce::Justification::centredLeft, px::label (9.0f, true), px::black);
+        px::drawText (g, quickFixed ? juce::String ("FIXE") : juce::String ("RAPIDE"), lines, juce::Justification::centredLeft,
+                      px::label (9.0f, true), px::black);
     }
 
     const auto& defs = slots;
@@ -1081,8 +1103,14 @@ void SeqPage::paintSequencer (juce::Graphics& g, const Track& tr, double ppq)
 {
     const int playing = playingStep (tr.division, tr.activeLength(), ppq);
 
-    px::drawText (g, juce::String (track + 1).paddedLeft ('0', 2) + " " + upper (trackName (tr, track)), nameBox,
-                  juce::Justification::centredLeft, px::text (44.0f), px::white);
+    {
+        // its number in red, as on its pad
+        const auto num = juce::String (track + 1).paddedLeft ('0', 2);
+        const auto f = px::text (44.0f);
+        px::drawText (g, num, nameBox, juce::Justification::centredLeft, f, px::red);
+        px::drawText (g, upper (trackName (tr, track)), nameBox.withTrimmedLeft (textWidth (f, num + " ")),
+                      juce::Justification::centredLeft, f, px::white);
+    }
     for (int i = 0; i < 2; ++i)
     {
         const bool on = (tr.mode == Mode::notes) == (i == 1);
@@ -1728,6 +1756,7 @@ void SeqPage::mouseDown (const juce::MouseEvent& e)
             break;
         case Zone::mute:       seq.edit ([&] (Pattern& p) { toggleMute (p, track); }); break;
         case Zone::options:    showOptions(); break;
+        case Zone::quickHead:  toggleQuickFixed(); break;
         case Zone::initTrack:  initTracks (false); break;
         case Zone::initAll:    initTracks (true); break;
         case Zone::miniMap:
@@ -1961,7 +1990,7 @@ void SeqPage::mouseDrag (const juce::MouseEvent& e)
         }
         case Zone::none: case Zone::play: case Zone::section: case Zone::listen: case Zone::tune:
         case Zone::mode: case Zone::division: case Zone::mute: case Zone::options: case Zone::initTrack: case Zone::initAll:
-        case Zone::miniMap: case Zone::clearSelection: case Zone::midiMode:
+        case Zone::miniMap: case Zone::clearSelection: case Zone::midiMode: case Zone::quickHead:
             break;
     }
     repaint();
@@ -2045,7 +2074,7 @@ void SeqPage::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelD
             break;
         case Zone::none: case Zone::play: case Zone::voice: case Zone::section: case Zone::listen: case Zone::mode: case Zone::tune:
         case Zone::length: case Zone::division: case Zone::mute: case Zone::options: case Zone::initTrack: case Zone::initAll:
-        case Zone::miniMap: case Zone::step: case Zone::clearSelection: case Zone::midiMode:
+        case Zone::miniMap: case Zone::step: case Zone::clearSelection: case Zone::midiMode: case Zone::quickHead:
             break;
     }
     repaint();
@@ -2334,6 +2363,8 @@ void SeqPage::showOptions()
     m.addItem (40, kitPatterns == 24 ? fr ("Patterns internes du kit → séquence") : fr ("Lire les patterns internes → séquence"));
     m.addItem (41, fr ("Cette piste → pattern interne du son"));
     m.addItem (42, fr ("Toute la séquence → patterns internes"));
+    m.addSectionHeader (fr ("ACCÈS RAPIDE"));
+    m.addItem (50, fr ("Toujours les mêmes réglages (Pitch, Cutoff, enveloppe, Volume)"), true, quickFixed);
     m.addSeparator();
     m.addItem (30, undo != nullptr ? fr ("Annuler : ") + undoWhat : fr ("Annuler"), undo != nullptr);
 
@@ -2384,6 +2415,7 @@ void SeqPage::showOptions()
             case 21: onAll (fr ("effacer tous les verrous"), [] (Track& tr) { ra::seq::clearLocks (tr); });
                      self->showToast (fr ("TOUS LES VERROUS EFFACÉS"), px::yellow); break;
             case 23: self->resetEverything(); break;
+            case 50: self->toggleQuickFixed(); break;
             case 22: self->initTracks (true); break;
             case 40:
                 if (self->engine.getKit().patternsRead() == 24)

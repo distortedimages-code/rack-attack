@@ -149,6 +149,14 @@ MainComponent::MainComponent (AppContext& c)
 
     addAndMakeVisible (morphFader);
     seqPage.onStatus = [this] (const juce::String& text, bool ok) { statusLine.show (text, ok ? ui::accent : ui::bad); };
+    seqPage.setQuickFixed (ctx.settings().getBoolValue ("quickFixed", false));
+    seqPage.onQuickFixed = [this] (bool fixed)
+    {
+        if (! ctx.savesSettings())
+            return;
+        ctx.settings().setValue ("quickFixed", fixed);
+        ctx.settings().saveIfNeeded();
+    };
     libraryPage.onPatternsToSequencer = [this] (const ra::Kit& kit)
     {
         showPage (0);                                   // the sequencer

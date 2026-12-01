@@ -52,6 +52,18 @@ check(m.ra_track_get(2, 1) === 64, 'snare length 64');
   check(ends === 3 && b[4] === 0x20 && b[b.length - 2 - 1] === t.ra_fx_get(1, 1), 'fx select comes with its effect output: ' + ends);
 }
 check(Math.abs(m.ra_tempo() - 124) < 1e-9, 'tempo 124');
+{
+  // the sequence as a MIDI file: names in, a Standard MIDI File out, one track per sound that plays
+  const names = new TextEncoder().encode(Array.from({ length: 24 }, (_, t) => (t < 9 ? '0' : '') + (t + 1) + ' SON').join('\n') + '\0');
+  const p = m.ra_alloc(names.length);
+  new Uint8Array(m.mem().buffer, p, names.length).set(names);
+  const n = m.ra_pattern_midi(p, 124);
+  m.ra_free(p);
+  const f = m.bytes(n);
+  const tracks = (f[10] << 8) | f[11];
+  check(n > 100 && String.fromCharCode(...f.slice(0, 4)) === 'MThd' && f[9] === 1, 'midi file');
+  check(tracks === m.ra_pattern_midi_info(1) + 1 && m.ra_pattern_midi_info(0) >= 1 && m.ra_pattern_midi_info(3) > 0, 'midi file: tracks, bars, locks');
+}
 check(m.text(m.ra_param_name(0, 0x27)) === 'Cutoff', 'parameter name: ' + m.text(m.ra_param_name(0, 0x27)));
 check(m.text(m.ra_value_names(0, 0x01)).split('\n')[0].length > 0, 'shape names');
 

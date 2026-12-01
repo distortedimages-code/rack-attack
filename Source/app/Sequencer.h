@@ -16,6 +16,7 @@
 #include <JuceHeader.h>
 
 #include "../core/RaSeq.h"
+#include "../core/RaSmf.h"
 #include "Engine.h"
 
 class Sequencer : private juce::HighResolutionTimer,
@@ -46,6 +47,10 @@ public:
 
     juce::String saveToString() const;   // base64
     bool loadFromString (const juce::String&);
+
+    // The sequence as a MIDI file (RaSmf.h): notes and locks as sent to the unit, at the tempo heard,
+    // the unit's SysEx ID and channel. The names and the cap come from `o`.
+    ra::seq::SmfResult exportMidi (ra::seq::SmfOptions o) const;
 
     //==========================================================================
     // Own clock: the app, or the plug-in while the DAW is stopped.

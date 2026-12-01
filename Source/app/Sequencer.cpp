@@ -67,6 +67,21 @@ void Sequencer::stop()
     ownPlaying = false;
 }
 
+ra::seq::SmfResult Sequencer::exportMidi (ra::seq::SmfOptions o) const
+{
+    ra::seq::Pattern p;
+    ra::seq::Context c;
+    {
+        const juce::SpinLock::ScopedLockType sl (lock);
+        p = pattern;
+        c = context;
+    }
+    o.tempo = getTempo();
+    o.device = (std::uint8_t) juce::jlimit (0, 127, engine.deviceId.load());
+    o.leadMs = kLeadMs;
+    return ra::seq::exportSmf (p, c, o);
+}
+
 double Sequencer::getTempo() const
 {
     if (followingHost.load())

@@ -208,6 +208,14 @@ export class Engine {
   // a sound as a file (.syx), and back: a .syx or a Waldorf .mid (a kit file gives its first sound)
   soundBytes (s) { const n = this.x.ra_sound_save(s); return n > 0 ? this.scratch(n) : null; }
   kitBytes () { return this.scratch(this.x.ra_kit_save()); }
+  // the sequence as a MIDI file: { bytes, bars, tracks, notes, locks, cut }, or null when nothing plays
+  midiFile () {
+    const names = Array.from({ length: 24 }, (_, t) => String(t + 1).padStart(2, '0') + ' ' + this.trackName(t).toUpperCase()).join('\n');
+    const n = this.withString(names, p => this.x.ra_pattern_midi(p, this.tempo()));
+    if (!(n > 0)) return null;
+    const info = k => this.x.ra_pattern_midi_info(k);
+    return { bytes: this.scratch(n), bars: info(0), tracks: info(1), notes: info(2), locks: info(3), cut: info(4) === 1 };
+  }
   takeSound (s, bytes) {
     const n = this.withBytes(bytes, (p, len) => this.x.ra_sound_take(s, p, len));
     if (n < 0) return false;

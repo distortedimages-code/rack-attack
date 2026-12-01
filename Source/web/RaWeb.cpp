@@ -20,6 +20,7 @@
 #include "../core/RaKit.h"
 #include "../core/RaMorph.h"
 #include "../core/RaSeq.h"
+#include "../core/RaSmf.h"
 #include "../core/RaSysex.h"
 #include "../sim/RaSynth.h"
 
@@ -612,6 +613,40 @@ RA_EXPORT (ra_pattern_load) int raPatternLoad (const std::uint8_t* data, int siz
     return model->pattern.load (std::vector<std::uint8_t> (data, data + size)) ? 1 : 0;
 }
 RA_EXPORT (ra_kit_save) int raKitSave()                             { return toScratch (model->kit.toSyx()); }
+
+// the sequence as a MIDI file (RaSmf.h), names "01 KICK"... separated by new lines; then what it holds:
+// 0 bars, 1 tracks, 2 notes, 3 locks, 4 cut
+namespace { ra::seq::SmfResult lastMidi; }
+RA_EXPORT (ra_pattern_midi) int raPatternMidi (const char* names, double tempo)
+{
+    refreshContext();
+    ra::seq::SmfOptions o;
+    o.device = model->device;
+    o.tempo = tempo;
+    o.name = model->kit.name();
+    std::string all = names != nullptr ? names : "";
+    size_t start = 0;
+    for (int t = 0; t < numTracks && start <= all.size(); ++t)
+    {
+        const auto end = std::min (all.find ('\n', start), all.size());
+        o.trackNames[(size_t) t] = all.substr (start, end - start);
+        start = end + 1;
+    }
+    lastMidi = ra::seq::exportSmf (model->pattern, model->context, o);
+    return lastMidi.file.empty() ? 0 : toScratch (lastMidi.file);
+}
+RA_EXPORT (ra_pattern_midi_info) double raPatternMidiInfo (int what)
+{
+    switch (what)
+    {
+        case 0: return lastMidi.bars;
+        case 1: return lastMidi.tracks;
+        case 2: return lastMidi.notes;
+        case 3: return lastMidi.locks;
+        case 4: return lastMidi.cut ? 1 : 0;
+        default: return 0;
+    }
+}
 
 // One sound as a file: its dump (to the edit buffer, sound s), what the plug-in's library keeps too
 RA_EXPORT (ra_sound_save) int raSoundSave (int s)

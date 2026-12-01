@@ -5,7 +5,7 @@ if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary")
 endif()
 
-project(RackAttack VERSION 0.5.18 LANGUAGES C CXX)
+project(RackAttack VERSION 0.5.19 LANGUAGES C CXX)
 
 # GitHub repository whose releases the plug-in checks for updates (public releases).
 set(RA_UPDATE_REPO "distortedimages-code/rack-attack" CACHE STRING "owner/repo checked for updates (empty = no update check)")
@@ -27,7 +27,7 @@ endif()
 
 #==============================================================================
 # SysEx core, no JUCE inside: shared by the Labo, the future plugin and the tests.
-add_library(ra_core STATIC Source/core/RaSysex.cpp Source/core/RaKit.cpp Source/core/RaSeq.cpp Source/core/RaMorph.cpp Source/core/RaFactory.cpp Source/sim/RaSynth.cpp)
+add_library(ra_core STATIC Source/core/RaSysex.cpp Source/core/RaKit.cpp Source/core/RaSeq.cpp Source/core/RaMorph.cpp Source/core/RaFactory.cpp Source/core/RaSmf.cpp Source/sim/RaSynth.cpp)
 target_compile_features(ra_core PUBLIC cxx_std_17)
 set_target_properties(ra_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

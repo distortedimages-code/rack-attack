@@ -702,6 +702,7 @@ async function options () {
     { header: 'Séquence' },
     { id: 20, label: 'Effacer tous les pas' }, { id: 21, label: 'Effacer tous les verrous' }, { id: 22, label: 'Init séquence : tout vide, 16 pas, 1/16 (le tempo reste)' },
     { id: 50, label: 'Enregistrer le son de la piste (fichier .syx)' }, { id: 51, label: 'Enregistrer le kit entier (fichier .syx)' },
+    { id: 52, label: 'Télécharger la séquence en MIDI (.mid, les verrous en SysEx)' },
     { header: 'Patterns internes de la machine' },
     { id: 40, label: E.kitPatternsRead() < 24 && con ? 'Lire les patterns internes → séquence' : 'Patterns internes du kit → séquence', disabled: !con && E.kitPatterns() === 0 },
     { id: 41, label: 'Cette piste → pattern interne du son' + (con ? '' : ' (branche la machine)'), disabled: !con },
@@ -722,6 +723,14 @@ async function options () {
     }
     case 60: setQuickFixed(!S.quickFixed); break;
     case 51: { const n = (E.kitName().trim() || 'Kit') + '.syx'; downloadFile(E.kitBytes(), n); toast(`Kit enregistré : ${n}`); break; }
+    case 52: {
+      const m = E.midiFile();
+      if (!m) { toast('Rien à exporter : aucune piste ne joue', 'red'); break; }
+      const n = `${E.kitName().trim() || 'RackAttack'} ${Math.round(E.tempo())} BPM.mid`;
+      downloadFile(m.bytes, n);
+      toast(`Séquence en MIDI : ${m.bars} mesure${m.bars > 1 ? 's' : ''}, ${m.tracks} piste${m.tracks > 1 ? 's' : ''}${m.cut ? ' (boucle coupée à 64 mesures)' : ''}`);
+      break;
+    }
     case 1: onTrack('effacer les pas', 0); toast('Pas effacés', 'red'); break;
     case 2: onTrack('effacer les verrous', 1); toast('Verrous effacés', 'yellow'); break;
     case 3: initTracks(false); break;

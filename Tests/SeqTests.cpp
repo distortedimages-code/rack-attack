@@ -1,6 +1,7 @@
 // Tests of the sequencer core: patterns, Euclidean rhythms, timing, locks, saving.
 
 #include "../Source/core/RaSeq.h"
+#include "../Source/core/RaSmf.h"
 
 #include <cmath>
 #include <cstdio>
@@ -29,6 +30,61 @@ static std::vector<Event> notesOn (const std::vector<Event>& ev)
         if (e.kind == Event::Kind::noteOn)
             out.push_back (e);
     return out;
+}
+
+// a small reader of the exported files: every event with its track and absolute tick
+struct SmfEvent { int track; long tick; std::vector<std::uint8_t> bytes; };
+static bool readSmf (const ra::Bytes& f, int& format, int& tracks, int& tpq, std::vector<SmfEvent>& out, std::vector<long>& ends)
+{
+    auto be = [&] (size_t i, int n) { long v = 0; for (int k = 0; k < n; ++k) v = (v << 8) | f[i + (size_t) k]; return v; };
+    if (f.size() < 14 || f[0] != 'M' || f[1] != 'T' || f[2] != 'h' || f[3] != 'd')
+        return false;
+    format = (int) be (8, 2); tracks = (int) be (10, 2); tpq = (int) be (12, 2);
+    size_t i = 14;
+    for (int t = 0; t < tracks; ++t)
+    {
+        if (i + 8 > f.size() || f[i] != 'M' || f[i + 3] != 'k')
+            return false;
+        const size_t end = i + 8 + (size_t) be (i + 4, 4);
+        i += 8;
+        long tick = 0;
+        auto vlq = [&] { long v = 0; while (i < end) { auto b = f[i++]; v = (v << 7) | (b & 0x7F); if (! (b & 0x80)) break; } return v; };
+        bool ended = false;
+        while (i < end && ! ended)
+        {
+            tick += vlq();
+            const auto st = f[i];
+            SmfEvent e { t, tick, {} };
+            if (st == 0xFF)
+            {
+                const auto type = f[i + 1];
+                i += 2;
+                const auto len = (size_t) vlq();
+                e.bytes = { 0xFF, type };
+                e.bytes.insert (e.bytes.end(), f.begin() + (long) i, f.begin() + (long) (i + len));
+                i += len;
+                ended = type == 0x2F;
+                if (ended)
+                    ends.push_back (tick);
+            }
+            else if (st == 0xF0)
+            {
+                ++i;
+                const auto len = (size_t) vlq();
+                e.bytes = { 0xF0 };
+                e.bytes.insert (e.bytes.end(), f.begin() + (long) i, f.begin() + (long) (i + len));
+                i += len;
+            }
+            else
+            {
+                e.bytes.assign (f.begin() + (long) i, f.begin() + (long) i + 3);
+                i += 3;
+            }
+            out.push_back (e);
+        }
+        i = end;
+    }
+    return true;
 }
 
 static std::string describe (const std::vector<Event>& ev)
@@ -417,6 +473,118 @@ int main()
             if (! onGrid)
                 std::printf ("%s", describe (ev).c_str());
         }
+    }
+
+    // the sequence as a MIDI file: one track per sound, the locks as SysEx, one whole loop
+    {
+        Pattern p;
+        fillDemoPattern (p);
+        Context ctx;
+        ctx.channel = 3;
+        ctx.baseNote = 36;
+        for (int t = 0; t < numTracks; ++t)
+        {
+            ctx.soundKnown[(size_t) t] = true;
+            ctx.sound[(size_t) t].fill (64);
+        }
+        ctx.tunedChannel[20] = 5;                     // the bass, tuned on channel 5
+        // the loop: the 12-step shaker against 16 steps, 3 bars
+        const double q = loopQuarters (p);
+        std::printf ("smf: demo loop %.2f quarters\n", q);
+
+        SmfOptions o;
+        o.device = 0x11;
+        o.tempo = 124.0;
+        o.name = "KIT DEMO";
+        o.trackNames[0] = "01 KICK";
+        o.trackNames[5] = "06 HAT FERM\xC3\x89 \xC5\x92IL";        // accents: plain ASCII in the file
+        const auto r = exportSmf (p, ctx, o);
+        int format = 0, tracks = 0, tpq = 0;
+        std::vector<SmfEvent> ev;
+        std::vector<long> ends;
+        CHECK (readSmf (r.file, format, tracks, tpq, ev, ends));
+        CHECK (format == 1 && tpq == 960 && tracks == r.tracks + 1 && r.tracks >= 5);
+        const long loopTicks = (long) std::llround (r.bars * 4.0 * 960.0);
+        CHECK (std::abs (r.bars * 4.0 - q) < 1e-9 || std::fmod (r.bars * 4.0, q) < 1e-9);
+        CHECK (std::fmod (r.bars, 1.0) == 0.0 && ! r.cut);
+        bool sameEnd = (int) ends.size() == tracks;
+        for (auto e : ends)
+            sameEnd = sameEnd && e == loopTicks;
+        CHECK (sameEnd);
+
+        int ons = 0, offs = 0, sysex = 0, tempoUs = 0;
+        bool kickNamed = false, asciiName = false, notesOk = true, sysexOk = true, inLoop = true, bassOnCh5 = false;
+        std::vector<int> openNotes (16 * 128, 0);
+        for (auto& e : ev)
+        {
+            inLoop = inLoop && e.tick >= 0 && e.tick <= loopTicks;
+            if (e.bytes[0] == 0xFF && e.bytes[1] == 0x51)
+                tempoUs = (e.bytes[2] << 16) | (e.bytes[3] << 8) | e.bytes[4];
+            if (e.bytes[0] == 0xFF && e.bytes[1] == 0x03 && std::string (e.bytes.begin() + 2, e.bytes.end()) == "01 KICK")
+                kickNamed = e.track == 1;
+            if (e.bytes[0] == 0xFF && e.bytes[1] == 0x03 && std::string (e.bytes.begin() + 2, e.bytes.end()) == "06 HAT FERME OEIL")
+                asciiName = true;
+            if ((e.bytes[0] & 0xF0) == 0x90)
+            {
+                ++ons;
+                ++openNotes[(size_t) ((e.bytes[0] & 0x0F) * 128 + e.bytes[1])];
+                const int ch = (e.bytes[0] & 0x0F) + 1;
+                notesOk = notesOk && (ch == 3 || ch == 5);
+                bassOnCh5 = bassOnCh5 || ch == 5;
+            }
+            if ((e.bytes[0] & 0xF0) == 0x80)
+            {
+                ++offs;
+                --openNotes[(size_t) ((e.bytes[0] & 0x0F) * 128 + e.bytes[1])];
+            }
+            if (e.bytes[0] == 0xF0)
+            {
+                ++sysex;
+                ra::Bytes m (e.bytes.begin(), e.bytes.end());
+                const auto parsed = ra::parse (m);
+                sysexOk = sysexOk && m.back() == 0xF7 && parsed.complete && parsed.isRackAttack && parsed.check != ra::Parsed::Check::bad && parsed.device == 0x11 && parsed.command == ra::cmd::SNDP;
+            }
+        }
+        bool allClosed = true;
+        for (auto n : openNotes)
+            allClosed = allClosed && n == 0;
+        std::printf ("smf: %d tracks, %.0f bars, %d notes, %d locks (%d sysex), %d bytes\n", r.tracks, r.bars, r.notes, r.locks, sysex, (int) r.file.size());
+        CHECK (ons == r.notes && offs == ons && allClosed && ons > 30);
+        CHECK (sysex >= r.locks && r.locks > 0 && sysexOk);
+        CHECK (notesOk && bassOnCh5 && kickNamed && asciiName && inLoop);
+        CHECK (tempoUs == (int) std::llround (60000000.0 / 124.0));
+
+        // the loop length: conditions and odd lengths with swing count
+        Pattern a;
+        a.tracks[0].length = 16;
+        a.tracks[0].steps[0].on = true;
+        CHECK (near (loopQuarters (a), 4.0));
+        a.tracks[1].length = 12;
+        a.tracks[1].steps[0].on = true;
+        CHECK (near (loopQuarters (a), 12.0));
+        a.tracks[0].steps[0].condA = 1;
+        a.tracks[0].steps[0].condB = 4;              // the kick every 4th bar: 16 quarters, against 3
+        CHECK (near (loopQuarters (a), 48.0));
+        a.tracks[0].steps[0].condB = 0;
+        a.tracks[1].mute = true;
+        CHECK (near (loopQuarters (a), 4.0));
+        a.tracks[2].length = 5;
+        a.tracks[2].division = Division::eighth;
+        a.tracks[2].steps[1].on = true;
+        a.swing = 60;
+        CHECK (near (loopQuarters (a), 20.0));     // 5 eighths, twice for the swing, against 4
+        Pattern none;
+        CHECK (exportSmf (none, ctx, o).file.empty());
+        // too long: cut at maxBars
+        Pattern longOne;
+        longOne.tracks[0].length = 128;
+        longOne.tracks[0].division = Division::quarter;
+        longOne.tracks[0].steps[0].on = true;
+        longOne.tracks[1].length = 127;
+        longOne.tracks[1].division = Division::quarter;
+        longOne.tracks[1].steps[0].on = true;
+        const auto cut = exportSmf (longOne, ctx, o);
+        CHECK (cut.cut && near (cut.bars, 64.0) && ! cut.file.empty());
     }
 
     if (failures == 0)

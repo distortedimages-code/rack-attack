@@ -176,6 +176,94 @@ void SeqPage::setQuickFixed (bool fixed)
     repaint();
 }
 
+//==============================================================================
+// The sequence as a MIDI file
+
+ra::seq::SmfResult SeqPage::midiFile() const
+{
+    ra::seq::SmfOptions o;
+    o.name = juce::String (engine.getKit().name()).trim().toStdString();
+    seq.read ([&] (const Pattern& p)
+    {
+        for (int t = 0; t < numTracks; ++t)
+            o.trackNames[(size_t) t] = (juce::String (t + 1).paddedLeft ('0', 2) + " " + upper (trackName (p.tracks[(size_t) t], t))).toStdString();
+    });
+    return seq.exportMidi (o);
+}
+
+juce::String SeqPage::midiFileName() const
+{
+    auto name = juce::String (engine.getKit().name()).trim();
+    if (name.isEmpty())
+        name = "RackAttack";
+    return juce::File::createLegalFileName (name + " " + juce::String (juce::roundToInt (seq.getTempo())) + " BPM.mid");
+}
+
+juce::String SeqPage::midiSummary (const ra::seq::SmfResult& r) const
+{
+    const int bars = juce::roundToInt (r.bars);
+    auto s = juce::String (bars) + (bars > 1 ? fr (" MESURES, ") : fr (" MESURE, ")) + juce::String (r.tracks)
+             + (r.tracks > 1 ? fr (" PISTES") : fr (" PISTE"));
+    if (r.cut)
+        s << fr (" (BOUCLE COUPÉE À 64 MESURES)");
+    return s;
+}
+
+bool SeqPage::midiReady (const ra::seq::SmfResult& r)
+{
+    if (! r.file.empty())
+        return true;
+    showToast (fr ("RIEN À EXPORTER : AUCUNE PISTE NE JOUE"), px::red);
+    return false;
+}
+
+void SeqPage::dragMidiOut()
+{
+    const auto r = midiFile();
+    if (! midiReady (r))
+        return;
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("RackAttack MIDI");
+    dir.createDirectory();
+    const auto file = dir.getChildFile (midiFileName());
+    if (! file.replaceWithData (r.file.data(), r.file.size()))
+    {
+        showToast (fr ("PAS PU ÉCRIRE LE FICHIER MIDI"), px::red);
+        return;
+    }
+    if (juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this))
+        showToast (fr ("SÉQUENCE EN MIDI : ") + midiSummary (r));
+    else
+        showToast (fr ("LE GLISSER NE MARCHE PAS ICI : CLIC SUR « .MID » POUR L'ENREGISTRER"), px::red);
+}
+
+void SeqPage::saveMidi()
+{
+    auto r = midiFile();
+    if (! midiReady (r))
+        return;
+    const auto summary = midiSummary (r);
+    auto data = std::make_shared<ra::Bytes> (std::move (r.file));
+    auto folder = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+    if (! folder.isDirectory())
+        folder = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+    const auto start = folder.getChildFile (midiFileName());
+    chooser = std::make_unique<juce::FileChooser> (fr ("Enregistrer la séquence en fichier MIDI"), start, "*.mid");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [safe = juce::Component::SafePointer<SeqPage> (this), data, summary] (const juce::FileChooser& fc)
+    {
+        auto f = fc.getResult();
+        if (safe == nullptr || f == juce::File())
+            return;
+        f = f.withFileExtension ("mid");
+        f.getParentDirectory().createDirectory();
+        if (f.replaceWithData (data->data(), data->size()))
+            safe->showToast (fr ("ENREGISTRÉ : ") + summary);
+        else
+            safe->showToast (fr ("PAS PU ENREGISTRER LE FICHIER"), px::red);
+    });
+}
+
 void SeqPage::toggleQuickFixed()
 {
     setQuickFixed (! quickFixed);
@@ -324,6 +412,8 @@ void SeqPage::layout()
         tempoBox = h.removeFromRight (170);
         h.removeFromRight (10);
         playBox = h.removeFromRight (130);
+        h.removeFromRight (12);
+        exportBox = h.removeFromRight (juce::jlimit (0, 120, h.getWidth() - 20));
     }
     r.removeFromTop (10);
 
@@ -464,6 +554,7 @@ void SeqPage::layout()
 SeqPage::Hit SeqPage::zoneAt (juce::Point<int> p) const
 {
     if (playBox.contains (p))     return { Zone::play, 0 };
+    if (exportBox.contains (p))   return { Zone::exportMidi, 0 };
     if (! midiModeChip.isEmpty() && midiModeChip.contains (p)) return { Zone::midiMode, 0 };
     if (tempoBox.contains (p))    return { Zone::tempo, 0 };
     if (swingBox.contains (p))    return { Zone::swing, 0 };
@@ -622,6 +713,28 @@ void SeqPage::paintHeader (juce::Graphics& g, double now, double tempo, int swin
             px::drawText (g, playing ? "STOP" : "PLAY", inner, juce::Justification::centredLeft, px::label (19.0f, true),
                           playing ? px::black : px::white);
         }
+    }
+
+    // the sequence as a MIDI file: dragged into the DAW, or saved with a click
+    if (exportBox.getWidth() >= 80)
+    {
+        auto b = exportBox.reduced (0, 4);
+        const bool held = drag.hit.zone == Zone::exportMidi, hot = hover.zone == Zone::exportMidi;
+        g.setColour (held ? px::white : px::cell);
+        g.fillRect (b);
+        px::frameRect (g, b, held || hot ? px::white : px::frame, 2);
+        const auto ink = held ? px::black : px::white;
+        auto in = b.reduced (12, 0);
+        // a little arrow down, in pixels
+        auto icon = in.removeFromLeft (16);
+        const int cx = icon.getCentreX(), top = b.getCentreY() - 10;
+        g.setColour (ink);
+        g.fillRect (cx - 2, top, 4, 10);
+        for (int row = 0; row < 4; ++row)
+            g.fillRect (cx - 8 + 2 * row, top + 10 + 2 * row, 16 - 4 * row, 2);
+        g.fillRect (cx - 8, top + 20, 16, 2);
+        in.removeFromLeft (8);
+        px::drawText (g, ".MID", in, juce::Justification::centredLeft, px::label (16.0f, true), ink);
     }
 
     auto field = [&] (juce::Rectangle<int> r, const juce::String& name, const juce::String& value, bool active, Zone z)
@@ -1190,6 +1303,11 @@ void SeqPage::paintSequencer (juce::Graphics& g, const Track& tr, double ppq)
         px::frameRect (g, clearBox, hover.zone == Zone::clearSelection ? px::white : px::yellow, 2);
         px::drawText (g, fr ("FINI (ÉCHAP)"), clearBox, juce::Justification::centred, px::label (11.0f), px::yellow);
     }
+    else if (hover.zone == Zone::exportMidi)
+    {
+        px::drawText (g, fr ("glisser dans ton logiciel = la séquence en MIDI, les verrous en SysEx · clic = enregistrer le .mid"),
+                      h, juce::Justification::centredLeft, px::text (26.0f), px::white);
+    }
     else
     {
         auto hint = tr.mode == Mode::notes
@@ -1757,6 +1875,7 @@ void SeqPage::mouseDown (const juce::MouseEvent& e)
         case Zone::mute:       seq.edit ([&] (Pattern& p) { toggleMute (p, track); }); break;
         case Zone::options:    showOptions(); break;
         case Zone::quickHead:  toggleQuickFixed(); break;
+        case Zone::exportMidi: break;      // a drag sends the file out, a click (on release) saves it
         case Zone::initTrack:  initTracks (false); break;
         case Zone::initAll:    initTracks (true); break;
         case Zone::miniMap:
@@ -1848,6 +1967,15 @@ void SeqPage::mouseDrag (const juce::MouseEvent& e)
 
     switch (drag.hit.zone)
     {
+        case Zone::exportMidi:
+            if (! drag.exported && e.getDistanceFromDragStart() > 6)
+            {
+                drag.exported = true;
+                dragMidiOut();
+                drag.hit = {};          // the system has the drag now: the release may never come here
+                repaint();
+            }
+            break;
         case Zone::tempo:
         {
             const bool fine = e.mods.isCommandDown() || e.mods.isCtrlDown();     // ⌘ or Ctrl: fine steps (Shift is for locks)
@@ -1998,6 +2126,13 @@ void SeqPage::mouseDrag (const juce::MouseEvent& e)
 
 void SeqPage::mouseUp (const juce::MouseEvent&)
 {
+    if (drag.hit.zone == Zone::exportMidi && ! drag.exported && zoneAt (getMouseXYRelative()).zone == Zone::exportMidi)
+    {
+        drag = {};
+        repaint();
+        saveMidi();
+        return;
+    }
     if (drag.hit.zone == Zone::voice && drag.pendingSelect)
     {
         const int i = drag.hit.index;
@@ -2075,6 +2210,7 @@ void SeqPage::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelD
         case Zone::none: case Zone::play: case Zone::voice: case Zone::section: case Zone::listen: case Zone::mode: case Zone::tune:
         case Zone::length: case Zone::division: case Zone::mute: case Zone::options: case Zone::initTrack: case Zone::initAll:
         case Zone::miniMap: case Zone::step: case Zone::clearSelection: case Zone::midiMode: case Zone::quickHead:
+        case Zone::exportMidi:
             break;
     }
     repaint();
@@ -2363,6 +2499,8 @@ void SeqPage::showOptions()
     m.addItem (40, kitPatterns == 24 ? fr ("Patterns internes du kit → séquence") : fr ("Lire les patterns internes → séquence"));
     m.addItem (41, fr ("Cette piste → pattern interne du son"));
     m.addItem (42, fr ("Toute la séquence → patterns internes"));
+    m.addSectionHeader (fr ("FICHIER MIDI"));
+    m.addItem (51, fr ("Enregistrer la séquence en .mid (aussi : glisser « .MID » dans ton logiciel)…"));
     m.addSectionHeader (fr ("ACCÈS RAPIDE"));
     m.addItem (50, fr ("Toujours les mêmes réglages (Pitch, Cutoff, enveloppe, Volume)"), true, quickFixed);
     m.addSeparator();
@@ -2416,6 +2554,7 @@ void SeqPage::showOptions()
                      self->showToast (fr ("TOUS LES VERROUS EFFACÉS"), px::yellow); break;
             case 23: self->resetEverything(); break;
             case 50: self->toggleQuickFixed(); break;
+            case 51: self->saveMidi(); break;
             case 22: self->initTracks (true); break;
             case 40:
                 if (self->engine.getKit().patternsRead() == 24)

@@ -60,7 +60,8 @@ private:
     {
         none, play, tempo, swing, voice,
         section, listen, param, tune,
-        mode, length, division, mute, options, initTrack, initAll, miniMap, step, trig, clearSelection, midiMode, quickHead
+        mode, length, division, mute, options, initTrack, initAll, miniMap, step, trig, clearSelection, midiMode, quickHead,
+        exportMidi
     };
     struct Hit { Zone zone = Zone::none; int index = -1; };
 
@@ -96,6 +97,15 @@ private:
     std::vector<Quick> quickFor (int sound) const;
     bool quickFixed = false;
     void toggleQuickFixed();
+
+    // the MIDI file of the sequence
+    ra::seq::SmfResult midiFile() const;
+    juce::String midiFileName() const;
+    juce::String midiSummary (const ra::seq::SmfResult&) const;
+    bool midiReady (const ra::seq::SmfResult&);
+    void dragMidiOut();
+    void saveMidi();
+    std::unique_ptr<juce::FileChooser> chooser;
     void updateSlots();                    // slots = the section's settings + the quick row
     std::vector<ui::ParamDef> slots;
     std::vector<juce::String> slotWhy;     // why a quick setting is there (empty: always there)
@@ -146,6 +156,7 @@ private:
 
     // geometry
     juce::Rectangle<int> header, mascotArea, playBox, tempoBox, swingBox, loadBox, kitBox;
+    juce::Rectangle<int> exportBox;           // the sequence as a MIDI file: drag it into the DAW, or click to save it
     juce::Rectangle<int> midiModeChip;        // shown when the kit isn't in MIDI mode Native (click: Native)
     std::array<juce::Rectangle<int>, ra::seq::numTracks> voices;
     juce::Rectangle<int> soundPanel, soundTitle, listenBox, vizBox;
@@ -171,6 +182,7 @@ private:
         int ratchetBase = 1;
         // a sound pad: a click selects it on release; a drag down mutes it, a drag up puts it solo
         bool pendingSelect = false, padDone = false;
+        bool exported = false;                // the MIDI file went off in a drag
         int padDy = 0;                        // how far the pad follows the drag (down positive)
     } drag;
     bool openSilent = false;                  // the open track doesn't sound (mute, or another solo)

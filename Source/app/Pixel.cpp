@@ -291,8 +291,8 @@ Look::Look()
 
 juce::Typeface::Ptr Look::getTypefaceForFont (const juce::Font& f)
 {
-    if (f.getTypefacePtr() != nullptr)
-        return f.getTypefacePtr();
+    // (not f.getTypefacePtr(): for a font with no typeface of its own, that asks the typeface cache, which
+    // asks this again, and again: JUCE's own file dialog, on Linux, ended there)
     if (f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName()
         || f.getTypefaceName() == juce::Font::getDefaultMonospacedFontName())
         return vt();

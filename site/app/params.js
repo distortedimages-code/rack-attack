@@ -84,9 +84,10 @@ export const CONDITIONS = (() => { const c = [[0, 0]]; for (let b = 2; b <= 8; +
 // Drive apart (it saturates before the filter) — as the plug-in
 export function isIdle (a, filterType) { return filterType === 0 && a >= 0x27 && a <= 0x32 && a !== 0x29; }
 
-export function quickFor (v) {
+export function quickFor (v, fixed = false) {
   const q = (a, label, choice = false, why = '') => ({ a, label, choice, why });
   const list = [q(0x02, 'Pitch 1'), q(0x11, 'Pitch 2'), q(0x27, 'Cutoff'), q(0x28, 'Reso'), q(0x3F, 'Attack'), q(0x40, 'Decay'), q(0x42, 'Release'), q(0x35, 'Volume')];
+  if (fixed) return list;               // always the same eight
   const shape = v(0x01), noisy = shape >= 5 && shape <= 8;
   if (v(0x1B) === 0 && v(0x1C) === 0 && v(0x09) === 0) list[1] = q(0x01, 'Forme 1', true, 'SOLO');   // a lone oscillator keeps its shape in reach
   else if (noisy) list[1] = q(0x29, 'Drive', false, 'BRUIT');

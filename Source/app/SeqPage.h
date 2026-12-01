@@ -37,6 +37,12 @@ public:
     void patternsRead (bool ok);                         // the engine's task "readPatterns" is over
     std::function<void (const juce::String&, bool)> onStatus;   // a word for the status bar
 
+    // The quick access row: the essentials of each sound (some swapped for what that sound needs), or always the
+    // same eight when fixed. Clicking its header or the OPTIONS menu switches; onQuickFixed keeps the choice.
+    void setQuickFixed (bool fixed);
+    bool isQuickFixed() const    { return quickFixed; }
+    std::function<void (bool)> onQuickFixed;
+
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -54,7 +60,7 @@ private:
     {
         none, play, tempo, swing, voice,
         section, listen, param, tune,
-        mode, length, division, mute, options, initTrack, initAll, miniMap, step, trig, clearSelection, midiMode
+        mode, length, division, mute, options, initTrack, initAll, miniMap, step, trig, clearSelection, midiMode, quickHead
     };
     struct Hit { Zone zone = Zone::none; int index = -1; };
 
@@ -88,6 +94,8 @@ private:
     // settings for every sound, some swapped for what this sound needs).
     struct Quick { ui::ParamDef def; juce::String why; };
     std::vector<Quick> quickFor (int sound) const;
+    bool quickFixed = false;
+    void toggleQuickFixed();
     void updateSlots();                    // slots = the section's settings + the quick row
     std::vector<ui::ParamDef> slots;
     std::vector<juce::String> slotWhy;     // why a quick setting is there (empty: always there)

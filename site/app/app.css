@@ -80,7 +80,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 .voices { left: 16px; top: 140px; width: 1328px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; }
 .voice { height: 52px; background: var(--cell); border: 2px solid var(--frame); position: relative; text-align: left; padding: 3px 8px; overflow: hidden; }
-.voice.sel { border: 3px solid var(--white); }
+.voice.sel { border: 3px solid var(--red); background: #3a0f0c; }   /* the sound being edited, found at a glance */
 .voice .num { font-size: 24px; line-height: 22px; color: var(--dim); }
 .voice .nm { font: 700 10px var(--silk); letter-spacing: 1px; display: block; white-space: nowrap; overflow: hidden; margin-top: 2px; line-height: 12px; }
 .voice .tag { position: absolute; right: 6px; top: 4px; font: 700 9px var(--silk); padding: 1px 3px; }
@@ -93,17 +93,19 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .voice .strip { position: absolute; left: 8px; right: 8px; bottom: 4px; height: 3px; display: flex; gap: 1px; }
 .voice .strip i { flex: 1; background: var(--faint); } .voice .strip i.on { background: var(--white); } .voice .strip i.now { background: var(--red); }
 .voice.muted .num, .voice.muted .nm { color: var(--faint); }
+.voice.sel .num { color: var(--red); }
 .voice.flash { background: var(--white); } .voice.flash .num, .voice.flash .nm { color: var(--black); }
 .voice.flash2 { background-image: radial-gradient(var(--white) 1px, transparent 1.4px); background-size: 3px 3px; }
 
 .panel { left: 16px; top: 264px; width: 1328px; height: 578px; background: var(--panel); border: 3px solid var(--white); }
-.pointer { top: 252px; width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent; border-bottom: 12px solid var(--white); transition: left .12s steps(4); }
+.pointer { top: 252px; width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent; border-bottom: 12px solid var(--red); transition: left .12s steps(4); }
 .tabs { left: 14px; top: 12px; right: 14px; display: flex; gap: 6px; }
 .tabs .key { flex: 1; height: 32px; font-size: 12px; }
 
 /* the quick access band */
 .quick { left: 14px; top: 56px; right: 14px; height: 84px; display: flex; gap: 12px; padding: 8px; border: 2px solid var(--frame); background: var(--black); }
-.quick .head { width: 76px; background: var(--white); color: var(--black); font: 700 11px var(--silk); letter-spacing: 1px; display: flex; flex-direction: column; justify-content: center; padding-left: 8px; line-height: 1.6; flex: none; }
+.quick .head { cursor: pointer; width: 76px; background: var(--white); color: var(--black); font: 700 11px var(--silk); letter-spacing: 1px; display: flex; flex-direction: column; justify-content: center; padding-left: 8px; line-height: 1.6; flex: none; }
+.quick .head:hover { background: var(--grey); }
 .qcell { flex: 1; position: relative; border: 2px solid var(--frame); display: flex; align-items: center; gap: 6px; padding: 0 8px 0 4px; cursor: ns-resize; touch-action: none; min-width: 0; }
 .qcell:hover { border-color: var(--grey); }
 .qcell.lk { border-color: var(--yellow); }

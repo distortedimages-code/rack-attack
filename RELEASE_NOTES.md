@@ -1,9 +1,7 @@
-**RackAttack Editor 0.5.17** : le simulateur garde l'attaque des sons d'usine, et la comparaison joue vraiment le même kit des deux côtés.
+**RackAttack Editor 0.5.18** : le son en cours d'édition se voit en rouge, et l'accès rapide peut rester toujours le même.
 
-- **Simulateur, volume** : la modulation du volume par l'enveloppe 2 (celle de l'ampli) n'est plus ajoutée une deuxième fois. Le son init de Waldorf et la plupart des sons d'usine (Vol Mod −100 % depuis l'enveloppe 2) gardent leur attaque, comme sur la machine, au lieu d'un trou d'une dizaine de millisecondes.
-- **Comparer au simulateur** : le plug-in envoie d'abord son kit à la machine (dans la mémoire d'édition, rien n'est enregistré dessus) et vérifie qu'il est bien arrivé. Les deux côtés jouent donc le même kit. Le kit passe en Mode MIDI Native le temps de comparer, puis revient comme avant.
-- **Fichier de comparaison** : il contient aussi le kit comparé (`kit.syx`), les réglages du simulateur et la version du plug-in, pour pouvoir tout réécouter plus tard.
-- **Mesurer mon RackAttack** : une étape de plus regarde l'ampli modulé par sa propre enveloppe, avec la vélocité, pour régler ce qui reste à mesurer.
-- Tout ce qu'apportait la 0.5.16 reste : la nouvelle icône, l'export des sons en `.syx` dans la version web.
+- **Son en cours d'édition en rouge** : son pad a un cadre rouge et un fond rouge sombre, son numéro est rouge, comme la flèche vers le panneau et le numéro au-dessus des pas. Dans le plug-in et la version web.
+- **Accès rapide fixe** : un clic sur « ACCÈS RAPIDE » (ou OPTIONS du séquenceur) le fige sur les mêmes huit réglages pour tous les sons : Pitch 1, Pitch 2, Cutoff, Reso, Attack, Decay, Release, Volume. Le titre devient « ACCÈS FIXE ». Un autre clic le remet comme avant : ce qui compte pour chaque son (étiquettes SOLO, BRUIT, CLAP, CHUTE, FM, NOTES). Le choix est gardé d'une fois sur l'autre.
+- Tout ce qu'apportait la 0.5.17 reste : le simulateur qui garde l'attaque des sons d'usine, la comparaison qui envoie d'abord le kit à la machine.
 
 Si la mise à jour depuis le plug-in dit que GitHub ne répond pas, télécharge la version sur la page du site et installe-la à la main.

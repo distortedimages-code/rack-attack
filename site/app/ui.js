@@ -4,7 +4,8 @@ import { SECTIONS, COLUMNS, isBipolar, isIdle, valueText, noteName, DIVISIONS, C
 
 const E = new Engine();
 window.raEngine = E;   // for the console, and tests
-const S = { page: 'seq', track: 0, section: 3, sel: new Set(), held: new Map(), stepPage: 0, lastNote: 60, undo: null, undoWhat: '', clip: null, scale: 1 };
+const S = { page: 'seq', track: 0, section: 3, sel: new Set(), held: new Map(), stepPage: 0, lastNote: 60, undo: null, undoWhat: '', clip: null, scale: 1,
+  quickFixed: (() => { try { return localStorage.getItem('ra.quickFixed') === '1'; } catch (e) { return false; } })() };
 const stage = document.getElementById('stage');
 const FIELD = { mode: 0, length: 1, division: 2, mute: 3, active: 7, trigs: 8, locks: 9, solo: 10, audible: 11 };
 
@@ -543,7 +544,15 @@ const tabKeys = SECTIONS.map((sec, i) => {
 
 // the quick access band
 const quickEl = el('div', 'abs quick', panel);
-const qh = el('div', 'head', quickEl); qh.innerHTML = 'ACCÈS<br>RAPIDE';
+const qh = el('div', 'head', quickEl);
+qh.title = 'Accès rapide : ce qui compte pour chaque son, ou toujours les mêmes réglages (clic)';
+qh.addEventListener('click', () => setQuickFixed(!S.quickFixed));
+function setQuickFixed (fixed) {
+  S.quickFixed = fixed; S.sticky = null;
+  try { localStorage.setItem('ra.quickFixed', fixed ? '1' : '0'); } catch (e) {}
+  toast(fixed ? 'Accès rapide fixe : toujours les mêmes réglages' : 'Accès rapide : ce qui compte pour chaque son');
+  renderSound();
+}
 const quickCells = [];
 for (let i = 0; i < 8; ++i) {
   const c = el('div', 'qcell', quickEl);
@@ -697,6 +706,8 @@ async function options () {
     { id: 40, label: E.kitPatternsRead() < 24 && con ? 'Lire les patterns internes → séquence' : 'Patterns internes du kit → séquence', disabled: !con && E.kitPatterns() === 0 },
     { id: 41, label: 'Cette piste → pattern interne du son' + (con ? '' : ' (branche la machine)'), disabled: !con },
     { id: 42, label: 'Toute la séquence → patterns internes' + (con ? '' : ' (branche la machine)'), disabled: !con },
+    { header: 'Accès rapide' },
+    { id: 60, label: 'Toujours les mêmes réglages (Pitch, Cutoff, enveloppe, Volume)', ticked: S.quickFixed },
     { sep: true },
     { id: 30, label: S.undo ? 'Annuler : ' + S.undoWhat : 'Annuler', disabled: !S.undo },
   ], b.x, b.y + b.h);
@@ -709,6 +720,7 @@ async function options () {
       else toast('Ce son n’est pas encore lu', 'red');
       break;
     }
+    case 60: setQuickFixed(!S.quickFixed); break;
     case 51: { const n = (E.kitName().trim() || 'Kit') + '.syx'; downloadFile(E.kitBytes(), n); toast(`Kit enregistré : ${n}`); break; }
     case 1: onTrack('effacer les pas', 0); toast('Pas effacés', 'red'); break;
     case 2: onTrack('effacer les verrous', 1); toast('Verrous effacés', 'yellow'); break;
@@ -1200,7 +1212,8 @@ function renderSound () {
   tabKeys.forEach((k, i) => k.classList.toggle('on', i === S.section));
   // quick access
   const v = a => E.sound(S.track, a);
-  const list = quickFor(v);
+  const list = quickFor(v, S.quickFixed);
+  qh.innerHTML = S.quickFixed ? 'ACCÈS<br>FIXE' : 'ACCÈS<br>RAPIDE';
   const st = S.sticky;
   if (st && st.track === S.track && list[st.index].a !== st.def.a) list[st.index] = { ...st.def, why: '' };
   list.forEach((def, i) => {
@@ -1251,7 +1264,7 @@ function renderSeq () {
   const t = S.track, mode = E.track(t, FIELD.mode), len = E.track(t, FIELD.active);
   const pages = Math.max(1, Math.ceil(len / 16));
   if (S.stepPage >= pages) S.stepPage = pages - 1;
-  tname.innerHTML = `<span class="dim">${two(t + 1)}</span> ${upper(E.trackName(t))}`;
+  tname.innerHTML = `<span class="r">${two(t + 1)}</span> ${upper(E.trackName(t))}`;
   modeKeys[0].classList.toggle('on', mode === 0);
   modeKeys[1].classList.toggle('on', mode === 2);
   lenF.value.textContent = mode === 1 ? E.track(t, 4) : E.track(t, FIELD.length);
